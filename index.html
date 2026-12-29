@@ -1,0 +1,204 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NailArtTenerife by Selene</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#fff3f9;color:#54243f;font-family:Arial,sans-serif}
+main{max-width:480px;margin:20px auto;background:white;padding:24px;border-radius:24px;box-shadow:0 5px 25px #e8c5d8}
+h1{text-align:center;color:#c02c80;font-size:25px}
+h2{text-align:center;color:#a52c75}
+p{text-align:center}
+input,button{width:100%;padding:13px;margin:7px 0;border-radius:12px;font-size:16px}
+input{border:1px solid #e6bfd3}
+button{border:0;background:#c02c80;color:white;font-weight:bold}
+button.secondary{background:#713c91}
+button:disabled{opacity:.4}
+.stamps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:25px 0}
+.stamp{aspect-ratio:1;border:2px solid #d88ab7;border-radius:50%;display:grid;place-items:center;font-size:27px;color:#c02c80}
+.stamp.full{background:#f9d8e9}
+.client{border-top:1px solid #f0d9e6;padding:14px 0}
+#message{font-size:14px;color:#a52c75;min-height:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>💗 NailArtTenerife 💗</h1>
+<p>Tu tarjeta de fidelidad by Selene</p>
+<div id="app">Cargando...</div>
+</main>
+
+<script>
+const SUPABASE_URL = "https://keihheuspbpzsxcxawmx.supabase.co";
+const SUPABASE_KEY = "sb_publishable_CfZ555daQDWOaPtWVFu7hQ";
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const app = document.getElementById("app");
+
+function msg(text){
+ const el=document.getElementById("message");
+ if(el) el.textContent=text;
+}
+
+async function start(){
+ const code=new URLSearchParams(location.search).get("c");
+ if(code){
+   await showCard(code);
+ }else{
+   showLogin();
+ }
+}
+
+async function showCard(code){
+ const {data,error}=await db.rpc("get_loyalty_card",{p_code:code});
+ if(error || !data || !data.length){
+   app.innerHTML="<p>No se ha encontrado esta tarjeta.</p>";
+   return;
+ }
+ const count=data[0].stamps;
+ app.innerHTML=`
+ <h2>Tu tarjeta 💎</h2>
+ <p>¡Cada visita suma un diamante!</p>
+ <div class="stamps">
+ ${Array.from({length:8},(_,i)=>`
+ <div class="stamp ${i<count?'full':''}">${i<count?'💎':'♡'}</div>
+ `).join("")}
+ </div>
+ <h2>${count} de 8 diamantes</h2>
+ <p>${count===8?'🎉 ¡Has conseguido tu recompensa!':'¡Ya falta menos para tu premio!'}</p>
+ <p><small>NailArtTenerife by Selene</small></p>`;
+}
+
+function showLogin(){
+ app.innerHTML=`
+ <h2>Acceso de Selene</h2>
+ <input id="email" type="email" placeholder="Correo electrónico">
+ <input id="password" type="password" placeholder="Contraseña">
+ <button onclick="login()">Entrar</button>
+ <p id="message"></p>`;
+}
+
+async function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const {error}=await db.auth.signInWithPassword({email,password});
+ if(error){msg("No se pudo entrar: "+error.message);return;}
+ await showAdmin();
+}
+
+async function showAdmin(){
+ const {data,error}=await db.from("clients")
+   .select("id,name,phone,card_code,stamps,created_at")
+   .order("created_at",{ascending:false});
+ if(error){
+   app.innerHTML="<p>Error al cargar las clientas: "+error.message+"</p>";
+   return;
+ }
+ app.innerHTML=`
+ <h2>Panel de Selene 💗</h2>
+ <h3>Nueva clienta</h3>
+ <input id="newname" placeholder="Nombre de la clienta">
+ <input id="newphone" placeholder="Teléfono (opcional)">
+ <button onclick="addClient()">Crear tarjeta</button>
+ <p id="message"></p>
+ <h3>Mis clientas</h3>
+ <div id="clients"></div>
+ <button class="secondary" onclick="logout()">Cerrar sesión</button>`;
+ const list=document.getElementById("clients");
+
+ data.forEach(c=>{
+   const link=location.origin+location.pathname+"?c="+c.card_code;
+   const div=document.createElement("div");
+   div.className="client";
+
+   const name=document.createElement("b");
+   name.textContent=c.name;
+
+   const info=document.createElement("p");
+   info.textContent=c.stamps+" de 8 diamantes";
+
+   const copy=document.createElement("button");
+   copy.textContent="Copiar enlace para WhatsApp";
+   copy.onclick=async()=>{
+     try{
+       await navigator.clipboard.writeText(link);
+       alert("¡Enlace copiado! Ya puedes enviarlo por WhatsApp.");
+     }catch(e){
+       prompt("Copia este enlace:",link);
+     }
+   };
+
+   const stamp=document.createElement("button");
+   stamp.textContent="Añadir un diamante";
+   stamp.disabled=c.stamps>=8;
+   stamp.onclick=()=>addStamp(c);
+
+   const reward=document.createElement("button");
+   reward.className="secondary";
+   reward.textContent="Canjear recompensa";
+   reward.disabled=c.stamps!==8;
+   reward.onclick=()=>redeem(c);
+
+   div.append(name,info,copy,stamp,reward);
+   list.append(div);
+ });
+}
+
+async function addClient(){
+ const name=document.getElementById("newname").value.trim();
+ const phone=document.getElementById("newphone").value.trim();
+ if(!name){msg("Escribe el nombre de la clienta.");return;}
+ const {error}=await db.from("clients").insert({
+   name:name,
+   phone:phone||null
+ });
+ if(error){msg("Error: "+error.message);return;}
+ await showAdmin();
+}
+
+async function addStamp(c){
+ if(c.stamps>=8)return;
+ const {data,error}=await db.from("clients")
+   .update({stamps:c.stamps+1})
+   .eq("id",c.id)
+   .eq("stamps",c.stamps)
+   .select("id");
+ if(error || !data || !data.length){
+   alert("No se pudo añadir el diamante. Actualiza la página y prueba de nuevo.");
+   return;
+ }
+ const result=await db.from("stamp_history").insert({client_id:c.id});
+ if(result.error){
+   alert("El diamante se añadió, pero no se pudo guardar el historial.");
+ }
+ await showAdmin();
+}
+
+async function redeem(c){
+ if(c.stamps!==8)return;
+ if(!confirm("¿Canjear la recompensa y dejar la tarjeta a cero?"))return;
+ const {data,error}=await db.from("clients")
+   .update({stamps:0})
+   .eq("id",c.id)
+   .eq("stamps",8)
+   .select("id");
+ if(error || !data || !data.length){
+   alert("No se pudo canjear. Actualiza y vuelve a intentarlo.");
+   return;
+ }
+ alert("¡Recompensa canjeada! 💗");
+ await showAdmin();
+}
+
+async function logout(){
+ await db.auth.signOut();
+ showLogin();
+}
+
+start();
+</script>
+</body>
+</html>
